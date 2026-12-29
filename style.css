@@ -8,10 +8,10 @@ body {
 }
 header h1 { margin: 0 auto 16px; max-width: 900px; padding: 8px; text-align: center; font-size: 22px; color: #ff4500; background: yellow; border-radius: 10px; }
 .screen { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-.screen.wide { max-width: 900px; }
+.screen.wide { max-width: 960px; }
 form { display: flex; flex-direction: column; gap: 10px; }
 label { font-size: 14px; color: #c9cdf0; }
-input:not([type=file]) { width: 100%; padding: 13px; font-size: 18px; color: #fff; background: #151945; border: 1px solid #3b4085; border-radius: 12px; }
+input:not([type=file]):not([type=radio]) { width: 100%; padding: 13px; font-size: 18px; color: #fff; background: #151945; border: 1px solid #3b4085; border-radius: 12px; }
 #code-input { text-align: center; font-size: 34px; letter-spacing: 10px; font-weight: 800; }
 .btn { padding: 14px; font-size: 17px; font-weight: 700; color: #fff; border: 1px solid transparent; border-radius: 12px; cursor: pointer; }
 .btn.primary { background: linear-gradient(90deg, #7a00ff, #d414d4); }
@@ -26,6 +26,12 @@ input:not([type=file]) { width: 100%; padding: 13px; font-size: 18px; color: #ff
 .selfie video, .selfie img { width: 100%; height: 100%; object-fit: cover; }
 #selfie-video { transform: scaleX(-1); }
 
+.count-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.count-pick legend { width: 100%; margin-bottom: 8px; text-align: center; font-size: 14px; color: #c9cdf0; }
+.count-pick label { flex: 1; max-width: 120px; padding: 12px; text-align: center; font-size: 16px; color: #fff; background: #151945; border: 1px solid #3b4085; border-radius: 12px; cursor: pointer; }
+.count-pick label:has(:checked) { border-color: #8b5cff; background: #221f62; }
+.count-pick input { accent-color: #8b5cff; margin-right: 6px; }
+
 .me { display: flex; align-items: center; gap: 12px; padding: 12px; background: #151945; border-radius: 16px; }
 .me img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid #fff; }
 .me b { display: block; font-size: 18px; overflow-wrap: anywhere; }
@@ -33,16 +39,68 @@ input:not([type=file]) { width: 100%; padding: 13px; font-size: 18px; color: #ff
 .status.ready { color: #58f644; }
 .code-chip { margin-left: auto; font-weight: 800; letter-spacing: 3px; color: #a6abd6; }
 
-#tickets { display: flex; flex-direction: column; gap: 14px; }
-.ticket { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; padding: 8px; border: 3px solid #fff; border-radius: 14px; background: linear-gradient(135deg, #001533, #7a00ff 55%, #ff00ff); }
-.cell { min-height: 72px; padding: 4px 2px; border: 0; border-radius: 8px; font: 700 12px/1.15 inherit; font-family: inherit; overflow-wrap: anywhere; hyphens: auto; background: #fff; color: #111; cursor: pointer; }
-.cell.blank { background: rgba(255, 255, 255, .15); cursor: default; }
-.cell.marked { background: #58f644; color: #c00; }
-/* upright phone: three lines of five songs */
-@media (orientation: portrait) and (max-width: 700px) {
-    .ticket { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .cell { min-height: 84px; font-size: 11.5px; }
-    .cell.blank { display: none; }
-}
 #prizes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-#prizes span { padding: 6px 12px; border-radius: 20px; background: #20245c; font-size: 13px; }
+#prizes .prize { padding: 8px 14px; font: 600 13px system-ui, "Segoe UI", Arial, sans-serif; color: #fff; background: #20245c; border: 1px solid #3b4085; border-radius: 20px; cursor: pointer; }
+#prizes .prize:active { background: #3b2a8a; }
+
+.ticket-wrap { display: flex; flex-direction: column; gap: 6px; }
+.ticket-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #c9cdf0; }
+.ticket-head .code { font-weight: 800; letter-spacing: 3px; color: #ffd54a; }
+/* the ticket keeps its full 9-column width; on a phone, swipe sideways to see it */
+.ticket-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+.ticket {
+    display: grid; grid-template-columns: repeat(9, minmax(96px, 1fr)); gap: 4px;
+    min-width: 900px; padding: 8px;
+    border: 3px solid #fff; border-radius: 14px;
+    background: linear-gradient(135deg, #001533, #7a00ff 55%, #ff00ff);
+}
+.cell {
+    min-height: 64px; padding: 4px; border: 0; border-radius: 8px;
+    font: 700 13px/1.15 system-ui, "Segoe UI", Arial, sans-serif;
+    background: #fff; color: #111; cursor: pointer; overflow-wrap: anywhere; text-align: center;
+}
+.cell.blank {
+    display: flex; align-items: center; justify-content: center; cursor: default;
+    background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .4);
+    font-size: 11px; font-weight: 600; letter-spacing: 2px;
+}
+.cell.marked { background: #58f644; color: #c00; }
+.cell.flash { animation: flash .6s ease-in-out 3; }
+@keyframes flash {
+    0%, 100% { background: #fff; transform: scale(1); box-shadow: none; }
+    50% { background: #ffd54a; transform: scale(1.08); box-shadow: 0 0 14px #ffd54a; }
+}
+
+/* Phone held sideways: fit the whole 9-column ticket to the screen width,
+   so no horizontal scroll appears. Laptops and portrait phones keep the
+   full-size layout above. */
+@media (orientation: landscape) and (max-width: 1000px) {
+    body { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+    header h1 { font-size: 16px; margin-bottom: 8px; padding: 6px; }
+    .screen.wide { gap: 8px; }
+    .me { padding: 8px; }
+    .me img { width: 40px; height: 40px; }
+    .ticket { min-width: 0; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; padding: 5px; }
+    .ticket-scroll { overflow-x: visible; }
+    .ticket-head { font-size: 12px; }
+    .cell { min-height: 46px; padding: 2px; font-size: 9.5px; line-height: 1.1; }
+    .cell.blank { font-size: 8px; letter-spacing: 1px; }
+    #prizes .prize { padding: 6px 10px; font-size: 12px; }
+}
+
+/* ---------- v4 ---------- */
+.welcome { margin: 0; text-align: center; font-size: 24px; color: #ffd54a; overflow-wrap: anywhere; }
+.game-title { margin: 0; text-align: center; font-size: 18px; font-weight: 800; color: #ffd54a; overflow-wrap: anywhere; }
+.game-title:empty { display: none; }
+.scanner { position: relative; border-radius: 18px; overflow: hidden; background: #000; }
+#scan-video { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.scan-frame {
+    position: absolute; top: 50%; left: 50%; width: 66%; aspect-ratio: 1;
+    transform: translate(-50%, -50%); border-radius: 16px;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, .45);
+    border: 3px solid #00ffd1;
+}
+.scanner .hint { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; color: #fff; text-shadow: 0 1px 4px #000; }
+.selfie video { transform: scaleX(-1); }
+.count-pick label input { pointer-events: none; }
+.cell.wrong { background: #ff5d73; color: #fff; }
