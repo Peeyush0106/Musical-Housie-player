@@ -9,46 +9,59 @@
 </head>
 <body>
     <header>
-        <h1>🎵 Musical Housie 🎵</h1>
+        <h1>Musical Housie</h1>
+        <p class="tagline">Tap the songs you hear</p>
     </header>
 
     <main>
-        <section id="join-screen" class="screen">
+        <!-- Step 1: find the game -->
+        <section id="join-screen" class="screen card" aria-labelledby="join-title">
+            <h2 id="join-title" class="card-title">Join a game</h2>
             <p id="join-message" class="message" role="status"></p>
-            <button id="scan-button" class="btn primary">📷 Scan the game QR code</button>
+
+            <button id="scan-button" class="btn primary">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" /><circle cx="12" cy="12" r="3.5" /></svg>
+                Scan the game QR code
+            </button>
             <div id="scanner" class="scanner" hidden>
                 <video id="scan-video" playsinline muted></video>
                 <div class="scan-frame" aria-hidden="true"></div>
                 <p class="hint">Hold the QR code inside the square</p>
             </div>
             <button id="scan-stop" class="btn ghost" hidden>Cancel scanning</button>
-            <div class="or">or</div>
-            <form id="code-form">
-                <label for="code-input">Type the game code</label>
+
+            <div class="or"><span>or type the code</span></div>
+
+            <form id="code-form" class="code-form">
+                <label for="code-input" class="sr-only">Game code</label>
                 <input id="code-input" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
                 <button class="btn ghost">Join</button>
             </form>
         </section>
 
-        <section id="register-screen" class="screen" hidden>
-            <h2 id="welcome" class="welcome"></h2>
+        <!-- Step 2: say who you are and pick tickets -->
+        <section id="register-screen" class="screen card" hidden>
+            <h2 id="welcome" class="card-title"></h2>
             <form id="register-form">
                 <label for="name-input">Your name</label>
-                <input id="name-input" maxlength="24" autocomplete="nickname">
+                <input id="name-input" maxlength="24" autocomplete="nickname" placeholder="What should we call you?">
 
-                <label>Your selfie</label>
-                <div class="selfie">
-                    <video id="selfie-video" playsinline muted hidden></video>
-                    <img id="selfie-preview" alt="Your selfie" hidden>
-                    <span id="selfie-empty">🙂</span>
+                <div class="selfie-block">
+                    <div class="selfie">
+                        <video id="selfie-video" playsinline muted hidden></video>
+                        <img id="selfie-preview" alt="Your selfie" hidden>
+                        <span id="selfie-empty" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
+                        </span>
+                    </div>
+                    <button type="button" id="selfie-button" class="btn ghost small">Take a selfie</button>
                 </div>
-                <button type="button" id="selfie-button" class="btn ghost">Open camera</button>
 
                 <fieldset class="count-pick">
-                    <legend>How many tickets would you like?</legend>
-                    <label><input type="radio" name="count" value="1" checked>1</label>
-                    <label><input type="radio" name="count" value="2">2</label>
-                    <label><input type="radio" name="count" value="3">3</label>
+                    <legend>Number of tickets</legend>
+                    <label class="pill"><input type="radio" name="count" value="1" checked><span>1</span></label>
+                    <label class="pill"><input type="radio" name="count" value="2"><span>2</span></label>
+                    <label class="pill"><input type="radio" name="count" value="3"><span>3</span></label>
                 </fieldset>
 
                 <p id="register-message" class="message error" role="alert"></p>
@@ -56,11 +69,12 @@
             </form>
         </section>
 
+        <!-- Step 3: the game -->
         <section id="game-screen" class="screen wide" hidden>
             <p id="game-title" class="game-title"></p>
             <div class="me">
                 <img id="me-photo" alt="">
-                <div>
+                <div class="me-text">
                     <b id="me-name"></b>
                     <span id="me-status" class="status"></span>
                 </div>
@@ -68,10 +82,30 @@
             </div>
             <p id="game-message" class="message"></p>
             <div id="tickets"></div>
-            <p id="ticket-help" class="hint" hidden>Tap a song when you hear it. Tap a prize to find it on your first ticket.</p>
+            <p id="ticket-help" class="hint" hidden>Tap a song when you hear it. Tap a prize to find it on your last ticket.</p>
             <div id="prizes"></div>
         </section>
     </main>
+
+    <!-- Tap a prize: a dimmed page with a sample ticket and the prize's pattern flashing on it -->
+    <div id="prize-pop" class="prize-pop" hidden>
+        <div class="prize-card" role="dialog" aria-modal="true" aria-labelledby="prize-title">
+            <h2 id="prize-title"></h2>
+            <p id="prize-info"></p>
+            <div class="ticket prize-ticket" id="prize-ticket"></div>
+            <p class="hint">Sample ticket: the highlighted songs are the ones to mark.</p>
+            <button type="button" class="btn primary" data-close>Got it</button>
+        </div>
+    </div>
+
+    <!-- Shown from Enter game until the registration is saved; then it swells and hands over to the game -->
+    <div id="registering" class="registering" role="status" aria-live="polite" hidden>
+        <div class="reg-box">
+            <div class="spinner" aria-hidden="true"></div>
+            <h2>Registering…</h2>
+            <p>Saving your photo and tickets</p>
+        </div>
+    </div>
 
     <script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-database.js"></script>

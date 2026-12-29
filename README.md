@@ -20,7 +20,7 @@ clears all marks when the game starts.
 
 ## Photos
 Each registration uploads two files to Firebase Storage:
-    selfies/<gameCode>/<playerId>/original.jpg   full captured frame
+    selfies/<gameCode>/<playerId>/original.<ext>   the camera's own full-size photo, exactly as taken
     selfies/<gameCode>/<playerId>/cropped.jpg    200 x 200 square
 The links are kept on the player as `photoStorage`. The 200 x 200 data: picture
 is also stored on the player for fast viewing.

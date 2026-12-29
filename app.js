@@ -141,23 +141,36 @@ function startScan() {
 
 const toBlob = (canvas, quality) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
 
-// The full captured frame (for storage) and a mirrored 200 x 200 square (for viewing)
-async function makeShot(video, w, h) {
-    const size = Math.min(w, h);
+// The original: the camera's own full-size still (ImageCapture), not resized and not re-compressed.
+// Older browsers without ImageCapture get the full video frame at the highest JPEG quality.
+async function takeOriginal(video) {
+    const track = stream && stream.getVideoTracks()[0];
+    if (track && window.ImageCapture) {
+        try {
+            const blob = await new ImageCapture(track).takePhoto();
+            if (blob && blob.size) return blob;
+        } catch (e) { /* fall through to the video frame */ }
+    }
     const full = document.createElement("canvas");
-    full.width = w;
-    full.height = h;
-    full.getContext("2d").drawImage(video, 0, 0, w, h);
+    full.width = video.videoWidth;
+    full.height = video.videoHeight;
+    full.getContext("2d").drawImage(video, 0, 0);
+    return toBlob(full, 1);
+}
 
+// The original is kept exactly as taken. A mirrored 200 x 200 square is made for viewing.
+async function makeShot(original) {
+    const bitmap = await createImageBitmap(original);
+    const w = bitmap.width, h = bitmap.height, size = Math.min(w, h);
     const square = document.createElement("canvas");
     square.width = square.height = 200;
     const ctx = square.getContext("2d");
     ctx.translate(200, 0);       // mirrored, so the saved picture matches the preview
     ctx.scale(-1, 1);
-    ctx.drawImage(full, (w - size) / 2, (h - size) / 2, size, size, 0, 0, 200, 200);
-
-    const [original, cropped] = await Promise.all([toBlob(full, 0.92), toBlob(square, 0.8)]);
-    return { original, cropped, dataUrl: square.toDataURL("image/jpeg", 0.7) };
+    ctx.drawImage(bitmap, (w - size) / 2, (h - size) / 2, size, size, 0, 0, 200, 200);
+    bitmap.close && bitmap.close();
+    const cropped = await toBlob(square, 0.85);
+    return { original, cropped, dataUrl: square.toDataURL("image/jpeg", 0.8) };
 }
 
 // White flash that flickers once, to show the picture was taken
@@ -172,7 +185,7 @@ async function captureShot() {
     const video = $("selfie-video");
     if (!video.videoWidth) return;
     flashScreen();
-    shot = await makeShot(video, video.videoWidth, video.videoHeight);
+    shot = await makeShot(await takeOriginal(video));
     photo = shot.dataUrl;
     $("selfie-preview").src = photo;
     stopCamera();
@@ -220,6 +233,28 @@ async function tryCode(value) {
     }
 }
 
+// The full-screen "Registering…" flash: steady until the save is done, then one swell into the game
+const registering = $("registering");
+function registeringStart() {
+    registering.classList.remove("finish");
+    registering.classList.add("hold");
+    registering.hidden = false;
+}
+function registeringCancel() {
+    registering.classList.remove("hold", "finish");
+    registering.hidden = true;
+}
+function registeringDone(next) {
+    registering.classList.remove("hold");
+    registering.classList.add("finish");
+    registering.addEventListener("animationend", function onSwell(e) {
+        if (e.animationName !== "swell") return;
+        registering.removeEventListener("animationend", onSwell);
+        registeringCancel();
+        next();
+    });
+}
+
 async function register(event) {
     event.preventDefault();
     const name = $("name-input").value.trim();
@@ -230,8 +265,12 @@ async function register(event) {
     if (!shot) return (message.textContent = "Take a selfie first.");
     message.textContent = "";
     $("register-button").disabled = true;
+    registeringStart();
     try {
-        if (await read("Live_Game/code") !== code) return toJoin("That game has ended.");
+        if (await read("Live_Game/code") !== code) {
+            registeringCancel();
+            return toJoin("That game has ended.");
+        }
         const game = database.ref("Live_Game");
         const playerId = game.child("players").push().key;
         const requestId = game.child("ticketRequests").push().key;
@@ -244,9 +283,10 @@ async function register(event) {
         });
         session = { code, playerId };
         save();
-        enterGame();
+        registeringDone(enterGame);
     } catch (e) {
         console.error(e);
+        registeringCancel();
         message.textContent = e.photoError
             ? "Could not save your photo. Please try again."
             : "Could not join. Please try again.";
@@ -258,15 +298,17 @@ async function register(event) {
 // Original and cropped pictures go to Firebase Storage; the viewing copy stays in the database
 async function savePhotos(playerId) {
     const folder = `selfies/${code}/${playerId}`;
-    const put = async (file, blob) => {
-        const path = `${folder}/${file}`;
-        const snap = await firebase.storage().ref(path).put(blob, { contentType: "image/jpeg" });
+    const put = async (name, blob) => {
+        const type = blob.type || "image/jpeg";
+        const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
+        const path = `${folder}/${name}.${ext}`;
+        const snap = await firebase.storage().ref(path).put(blob, { contentType: type });
         return { path, url: await snap.ref.getDownloadURL() };
     };
     try {
         const [original, cropped] = await Promise.all([
-            put("original.jpg", shot.original),
-            put("cropped.jpg", shot.cropped)
+            put("original", shot.original),
+            put("cropped", shot.cropped)
         ]);
         return {
             originalPath: original.path, originalUrl: original.url,
@@ -289,6 +331,7 @@ function listen(path, callback) {
 }
 
 function leave(message) {
+    registeringCancel();
     listeners.forEach((off) => off());
     listeners = [];
     session = null;
@@ -335,7 +378,7 @@ async function enterGame() {
             chip.type = "button";
             chip.className = "prize";
             chip.textContent = PRIZE_NAMES[id];
-            chip.onclick = () => flashPrize(id);
+            chip.onclick = () => openPrize(id);
             return chip;
         }));
     });
@@ -440,22 +483,59 @@ function el(tag, className, text) {
 }
 
 // Scroll to the last ticket and flash the songs this prize needs, three times
-function flashPrize(prizeId) {
-    const first = $("tickets").querySelector(".ticket-wrap:last-child");
-    const ticket = first && ticketData[first.dataset.id];
-    if (!ticket) return;
-    const cells = first.querySelectorAll(".ticket > *");
-    const positions = PRIZE_CELLS[prizeId](ticket.cells);
-    first.scrollIntoView({ behavior: "smooth", block: "center" });
-    setTimeout(() => positions.forEach((p) => {
-        const cell = cells[p];
+// Plain-language reminders for each prize, shown with the sample ticket
+const PRIZE_INFO = {
+    early5: "Mark any 5 songs on your ticket.",
+    laddu: "The middle song of the middle row.",
+    corners: "The first and last song of the top row, and of the bottom row.",
+    star: "The four corners, plus the middle song of the middle row.",
+    king: "The first song of each of the three rows.",
+    queen: "The last song of each of the three rows.",
+    line1: "Every song in the top row.",
+    line2: "Every song in the middle row.",
+    line3: "Every song in the bottom row.",
+    breakfast: "Every song in the first three columns.",
+    lunch: "Every song in the middle three columns.",
+    dinner: "Every song in the last three columns.",
+    full: "Every song on your ticket."
+};
+
+// A sample ticket just for the prize popup: 3 rows of 5 songs, like a real ticket
+const SAMPLE_CELLS = (() => {
+    const rows = [[0, 2, 4, 6, 8], [1, 3, 4, 6, 7], [0, 1, 5, 7, 8]];
+    const cells = new Array(27).fill(-1);
+    let n = 0;
+    rows.forEach((cols, r) => cols.forEach((c) => (cells[r * 9 + c] = n++)));
+    return cells;
+})();
+
+function openPrize(prizeId) {
+    const grid = $("prize-ticket");
+    grid.replaceChildren(...SAMPLE_CELLS.map((n) => {
+        const cell = document.createElement("div");
+        cell.className = n < 0 ? "cell blank" : "cell";
+        if (n >= 0) cell.textContent = "♪";
+        return cell;
+    }));
+    $("prize-title").textContent = PRIZE_NAMES[prizeId];
+    $("prize-info").textContent = PRIZE_INFO[prizeId] || "";
+    $("prize-pop").hidden = false;
+    const hits = PRIZE_CELLS[prizeId](SAMPLE_CELLS);
+    setTimeout(() => hits.forEach((p) => {
+        const cell = grid.children[p];
         if (!cell) return;
-        cell.classList.remove("flash");
-        void cell.offsetWidth;     // restart the animation if it is already running
         cell.classList.add("flash");
         cell.addEventListener("animationend", () => cell.classList.remove("flash"), { once: true });
-    }), 500);
+    }), 250);
 }
+
+function closePrize() {
+    $("prize-pop").hidden = true;
+}
+$("prize-pop").addEventListener("click", (e) => {
+    if (e.target.id === "prize-pop" || e.target.closest("[data-close]")) closePrize();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePrize(); });
 
 /* ---------- start ---------- */
 
