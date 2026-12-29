@@ -49,15 +49,16 @@ input:not([type=file]):not([type=radio]) { width: 100%; padding: 13px; font-size
 /* the ticket keeps its full 9-column width; on a phone, swipe sideways to see it */
 .ticket-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
 .ticket {
-    display: grid; grid-template-columns: repeat(9, minmax(96px, 1fr)); gap: 4px;
+    display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px;
     min-width: 900px; padding: 8px;
     border: 3px solid #fff; border-radius: 14px;
     background: linear-gradient(135deg, #001533, #7a00ff 55%, #ff00ff);
 }
 .cell {
-    min-height: 64px; padding: 4px; border: 0; border-radius: 8px;
-    font: 700 13px/1.15 system-ui, "Segoe UI", Arial, sans-serif;
-    background: #fff; color: #111; cursor: pointer; overflow-wrap: anywhere; text-align: center;
+    aspect-ratio: 1.3; width: 100%; min-width: 0; overflow: hidden; padding: 3px; border: 0; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 13px/1.05 system-ui, "Segoe UI", Arial, sans-serif;   /* size set by fitCells() */
+    background: #fff; color: #111; cursor: pointer; overflow-wrap: normal; word-break: normal; hyphens: none; text-align: center;
 }
 .cell.blank {
     display: flex; align-items: center; justify-content: center; cursor: default;
@@ -83,8 +84,8 @@ input:not([type=file]):not([type=radio]) { width: 100%; padding: 13px; font-size
     .ticket { min-width: 0; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; padding: 5px; }
     .ticket-scroll { overflow-x: visible; }
     .ticket-head { font-size: 12px; }
-    .cell { min-height: 46px; padding: 2px; font-size: 9.5px; line-height: 1.1; }
-    .cell.blank { font-size: 8px; letter-spacing: 1px; }
+    .cell { padding: 2px; }
+    .cell.blank { letter-spacing: 1px; }
     #prizes .prize { padding: 6px 10px; font-size: 12px; }
 }
 
@@ -104,3 +105,30 @@ input:not([type=file]):not([type=radio]) { width: 100%; padding: 13px; font-size
 .selfie video { transform: scaleX(-1); }
 .count-pick label input { pointer-events: none; }
 .cell.wrong { background: #ff5d73; color: #fff; }
+
+/* selfie: the circle keeps one fixed place; everything inside it is layered */
+.selfie { position: relative; flex: none; }
+.selfie > * { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
+#selfie-empty { display: flex; align-items: center; justify-content: center; }
+.selfie img { object-fit: cover; }
+
+/* the flash when a picture is taken: one dazzling, flickering white */
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 9999; }
+#flash.go { animation: dazzle .75s linear 1; }
+@keyframes dazzle {
+    0% { opacity: 0; }
+    6% { opacity: 1; }
+    12% { opacity: .1; }
+    20% { opacity: .95; }
+    28% { opacity: .25; }
+    36% { opacity: 1; }
+    48% { opacity: .4; }
+    60% { opacity: .9; }
+    74% { opacity: .15; }
+    100% { opacity: 0; }
+}
+
+/* called but not marked, aided players only */
+.cell.missed { background: #fff3bf; color: #111; }
+
+/* portrait: the same 9-column ticket, scrolled sideways if the phone is narrow */

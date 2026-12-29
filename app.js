@@ -15,6 +15,9 @@ const PRIZE_NAMES = {
 };
 
 // Ticket positions (0-26) each prize needs. Mirrors the rules in the admin app's tickets.js.
+// Shown in game order; Firebase stores keys alphabetically, so the order is fixed here
+const PRIZE_ORDER = ["early5", "laddu", "corners", "star", "king", "queen", "line1", "line2", "line3", "breakfast", "lunch", "dinner", "full"];
+
 const rowPos = (cells, r) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((c) => r * 9 + c).filter((i) => cells[i] >= 0);
 const songPos = (cells) => cells.map((n, i) => i).filter((i) => cells[i] >= 0);
 const ends = (cells, rows) => rows.flatMap((r) => {
@@ -46,7 +49,9 @@ const read = (path) => database.ref(path).once("value").then((s) => s.val());
 let code = "";             // game being joined
 let gameName = "";
 let session = load();      // { code, playerId }
-let photo = "";
+let photo = "";          // data: picture shown and stored with the player
+let shot = null;           // { dataUrl, original, cropped } from the last capture
+let aided = false;         // the admin has aided this player
 let stream = null;         // the camera, for scanning or the selfie
 let scanTimer = null;
 let listeners = [];
@@ -134,26 +139,47 @@ function startScan() {
 
 /* ---------- selfie: the phone's front camera, with our own button ---------- */
 
-function setPhoto(source, width, height) {
-    const size = Math.min(width, height);
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 200;
-    const ctx = canvas.getContext("2d");
-    // mirrored, so the saved picture matches the mirrored preview
-    ctx.translate(200, 0);
+const toBlob = (canvas, quality) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+
+// The full captured frame (for storage) and a mirrored 200 x 200 square (for viewing)
+async function makeShot(video, w, h) {
+    const size = Math.min(w, h);
+    const full = document.createElement("canvas");
+    full.width = w;
+    full.height = h;
+    full.getContext("2d").drawImage(video, 0, 0, w, h);
+
+    const square = document.createElement("canvas");
+    square.width = square.height = 200;
+    const ctx = square.getContext("2d");
+    ctx.translate(200, 0);       // mirrored, so the saved picture matches the preview
     ctx.scale(-1, 1);
-    ctx.drawImage(source, (width - size) / 2, (height - size) / 2, size, size, 0, 0, 200, 200);
-    photo = canvas.toDataURL("image/jpeg", 0.7);
+    ctx.drawImage(full, (w - size) / 2, (h - size) / 2, size, size, 0, 0, 200, 200);
+
+    const [original, cropped] = await Promise.all([toBlob(full, 0.92), toBlob(square, 0.8)]);
+    return { original, cropped, dataUrl: square.toDataURL("image/jpeg", 0.7) };
+}
+
+// White flash that flickers once, to show the picture was taken
+function flashScreen() {
+    const flash = $("flash");
+    flash.classList.remove("go");
+    void flash.offsetWidth;
+    flash.classList.add("go");
+}
+
+async function captureShot() {
+    const video = $("selfie-video");
+    if (!video.videoWidth) return;
+    flashScreen();
+    shot = await makeShot(video, video.videoWidth, video.videoHeight);
+    photo = shot.dataUrl;
     $("selfie-preview").src = photo;
     stopCamera();
 }
 
 async function selfieButton() {
-    if (stream) {                      // camera is open: this is the shutter
-        const video = $("selfie-video");
-        if (video.videoWidth) setPhoto(video, video.videoWidth, video.videoHeight);
-        return;
-    }
+    if (stream) return captureShot();  // camera is open: this is the shutter
     if (!canUseCamera()) return setRegisterMessage(NO_CAMERA);
     try {
         const s = await openCamera("user");
@@ -201,7 +227,7 @@ async function register(event) {
     const picked = document.querySelector('input[name="count"]:checked');
     const count = Math.min(MAX_TICKETS, Math.max(1, Number(picked && picked.value) || 1));
     if (!name) return (message.textContent = "Enter your name.");
-    if (!photo) return (message.textContent = "Take a selfie first.");
+    if (!shot) return (message.textContent = "Take a selfie first.");
     message.textContent = "";
     $("register-button").disabled = true;
     try {
@@ -210,9 +236,10 @@ async function register(event) {
         const playerId = game.child("players").push().key;
         const requestId = game.child("ticketRequests").push().key;
         const now = firebase.database.ServerValue.TIMESTAMP;
+        const photoStorage = await savePhotos(playerId);
         // the player and their ticket request are written together
         await game.update({
-            [`players/${playerId}`]: { name, photo, joinedAt: now },
+            [`players/${playerId}`]: { name, photo: shot.dataUrl, photoStorage, joinedAt: now },
             [`ticketRequests/${requestId}`]: { playerId, count, requestedAt: now }
         });
         session = { code, playerId };
@@ -220,9 +247,34 @@ async function register(event) {
         enterGame();
     } catch (e) {
         console.error(e);
-        message.textContent = "Could not join. Please try again.";
+        message.textContent = e.photoError
+            ? "Could not save your photo. Please try again."
+            : "Could not join. Please try again.";
     } finally {
         $("register-button").disabled = false;
+    }
+}
+
+// Original and cropped pictures go to Firebase Storage; the viewing copy stays in the database
+async function savePhotos(playerId) {
+    const folder = `selfies/${code}/${playerId}`;
+    const put = async (file, blob) => {
+        const path = `${folder}/${file}`;
+        const snap = await firebase.storage().ref(path).put(blob, { contentType: "image/jpeg" });
+        return { path, url: await snap.ref.getDownloadURL() };
+    };
+    try {
+        const [original, cropped] = await Promise.all([
+            put("original.jpg", shot.original),
+            put("cropped.jpg", shot.cropped)
+        ]);
+        return {
+            originalPath: original.path, originalUrl: original.url,
+            croppedPath: cropped.path, croppedUrl: cropped.url
+        };
+    } catch (e) {
+        e.photoError = true;
+        throw e;
     }
 }
 
@@ -241,6 +293,8 @@ function leave(message) {
     listeners = [];
     session = null;
     photo = "";
+    shot = null;
+    aided = false;
     ticketData = {};
     save();
     $("selfie-preview").hidden = true;
@@ -274,7 +328,9 @@ async function enterGame() {
     listen(`${base}/rigidSongOrder`, (order) => { game.order = order || []; drawTickets(); });
     listen(`${base}/rigidCurrentSongIndex`, (index) => { game.index = index ?? -1; drawTickets(); });
     listen(`${base}/prizes`, (prizes) => {
-        $("prizes").replaceChildren(...Object.keys(prizes || {}).filter((id) => PRIZE_CELLS[id]).map((id) => {
+        const ids = Object.keys(prizes || {}).filter((id) => PRIZE_CELLS[id])
+            .sort((a, b) => PRIZE_ORDER.indexOf(a) - PRIZE_ORDER.indexOf(b));
+        $("prizes").replaceChildren(...ids.map((id) => {
             const chip = document.createElement("button");
             chip.type = "button";
             chip.className = "prize";
@@ -288,6 +344,7 @@ async function enterGame() {
         if (!player || !player.name) return leave("You were removed from the game.");
         $("me-name").textContent = player.name;
         $("me-photo").src = player.photo || "";
+        aided = !!player.aided;
         const ids = Object.keys(player.ticketIds || {});
         Object.keys(watching).filter((id) => !ids.includes(id)).forEach((id) => {
             watching[id]();
@@ -326,7 +383,10 @@ function ticketCard(id, ticket, number, called) {
         cell.className = "cell";
         cell.textContent = songs[songIndex]?.name || "?";
         const marked = marks.has(songIndex);
-        if (marked) cell.classList.add(called.has(songIndex) ? "marked" : "wrong");
+        const isCalled = called.has(songIndex);
+        // unaided players only ever see green; aided players see wrong and missed songs too
+        if (marked) cell.classList.add(!aided || isCalled ? "marked" : "wrong");
+        else if (aided && isCalled) cell.classList.add("missed");
         cell.setAttribute("aria-pressed", marked);
         cell.onclick = () => {
             // saved to the ticket, so the admin sees the same marks
@@ -349,7 +409,28 @@ function drawTickets() {
     status.classList.toggle("ready", ready.length > 0);
     $("ticket-help").hidden = !ready.length;
     $("tickets").replaceChildren(...ready.map(([id, ticket], i) => ticketCard(id, ticket, i + 1, called)));
+    fitCells();
 }
+
+// Every song name gets the biggest size that fits its own tile, so long names shrink and short ones grow
+function fitCell(cell) {
+    let low = 8, high = 18;     // never bigger than 18px, so every tile looks balanced
+    while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        cell.style.fontSize = mid + "px";
+        if (cell.scrollWidth <= cell.clientWidth && cell.scrollHeight <= cell.clientHeight) low = mid;
+        else high = mid - 1;
+    }
+    cell.style.fontSize = low + "px";
+}
+
+function fitCells() {
+    requestAnimationFrame(() => {
+        document.querySelectorAll(".ticket .cell:not(.blank)").forEach(fitCell);
+    });
+}
+window.addEventListener("resize", fitCells);
+window.addEventListener("orientationchange", fitCells);
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -358,9 +439,9 @@ function el(tag, className, text) {
     return node;
 }
 
-// Scroll to the first ticket and flash the songs this prize needs, three times
+// Scroll to the last ticket and flash the songs this prize needs, three times
 function flashPrize(prizeId) {
-    const first = $("tickets").querySelector(".ticket-wrap");
+    const first = $("tickets").querySelector(".ticket-wrap:last-child");
     const ticket = first && ticketData[first.dataset.id];
     if (!ticket) return;
     const cells = first.querySelectorAll(".ticket > *");
