@@ -408,6 +408,11 @@ async function enterGame() {
 // songs called so far, from the game's song order
 const calledSet = () => new Set((game.order || []).slice(0, (game.index ?? -1) + 1));
 
+// a ticket is shaded as claimed once it has claimed any prize but Laddu
+function ticketDisabled(ticket) {
+    return Object.entries(ticket.won || {}).some(([id, w]) => id !== "laddu" && w && w.outcome === "claimed");
+}
+
 function ticketCard(id, ticket, number, called) {
     const marks = new Set(Object.keys(ticket.marks || {}).filter((k) => ticket.marks[k]).map(Number));
     const wrap = el("section", "ticket-wrap");
@@ -415,7 +420,7 @@ function ticketCard(id, ticket, number, called) {
     const head = el("div", "ticket-head");
     head.append(el("span", "", `Ticket ${number}`), el("span", "code", ticket.code));
     const scroll = el("div", "ticket-scroll");
-    const grid = el("div", "ticket");
+    const grid = el("div", "ticket" + (ticketDisabled(ticket) ? " claimed" : ""));
     ticket.cells.forEach((songIndex) => {
         if (songIndex < 0) {
             grid.append(el("div", "cell blank", ticket.code));
