@@ -352,7 +352,7 @@ async function enterGame() {
             delete ticketData[id];
         });
         ids.filter((id) => !watching[id]).forEach((id) => {
-            watching[id] = listen(`Tickets/${id}`, (ticket) => {
+            watching[id] = listen(`Tickets/assigned/${id}`, (ticket) => {
                 if (ticket && ticket.cells && !ticket.voided) ticketData[id] = ticket;
                 else delete ticketData[id];
                 drawTickets();
@@ -390,7 +390,7 @@ function ticketCard(id, ticket, number, called) {
         cell.setAttribute("aria-pressed", marked);
         cell.onclick = () => {
             // saved to the ticket, so the admin sees the same marks
-            database.ref(`Tickets/${id}/marks/${songIndex}`).set(marked ? null : true).catch((e) => console.error(e));
+            database.ref(`Tickets/assigned/${id}/marks/${songIndex}`).set(marked ? null : true).catch((e) => console.error(e));
         };
         grid.append(cell);
     });

@@ -9,7 +9,7 @@ in the app, or type the 6-digit game code.
     Live_Game/name                      game name (shown as the welcome)
     Live_Game/players/<playerId>        name, photo, joinedAt, ticketIds/<ticketId>: true
     Live_Game/ticketRequests/<id>       playerId, count (1-3), requestedAt   (removed once served)
-    Tickets/<ticketId>                  code ("AB12"), cells[27] (-1 = blank),
+    Tickets/assigned/<ticketId>         code ("AB12"), cells[27] (-1 = blank),
                                         assigned: <playerId> | false,
                                         marks/<songIndex>: true, voided, createdAt
                                         Tickets are kept for good; never reused.
