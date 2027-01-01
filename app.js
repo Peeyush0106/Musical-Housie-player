@@ -9,14 +9,15 @@ firebase.initializeApp({
 const database = firebase.database();
 
 const PRIZE_NAMES = {
-    early5: "Early Five", line1: "1st Line", line2: "2nd Line", line3: "3rd Line", full: "Full House",
-    laddu: "Laddu", corners: "Corners", star: "Star", king: "King's Corner", queen: "Queen's Corner",
-    breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner"
+    early5: "Early 5", line1: "1st Line", line2: "2nd Line", line3: "3rd Line",
+    full1: "Full House 1", full2: "Full House 2", full3: "Full House 3",
+    laddu: "Laddu", corners: "Corners", star: "Star",
+    breakfast: "King's town", lunch: "Beech ka Bandar", dinner: "Queen's town"
 };
 
 // Ticket positions (0-26) each prize needs. Mirrors the rules in the admin app's tickets.js.
 // Shown in game order; Firebase stores keys alphabetically, so the order is fixed here
-const PRIZE_ORDER = ["early5", "laddu", "corners", "star", "king", "queen", "line1", "line2", "line3", "breakfast", "lunch", "dinner", "full"];
+const PRIZE_ORDER = ["early5", "laddu", "corners", "star", "line1", "line2", "line3", "breakfast", "lunch", "dinner", "full1", "full2", "full3"];
 
 const rowPos = (cells, r) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((c) => r * 9 + c).filter((i) => cells[i] >= 0);
 const songPos = (cells) => cells.map((n, i) => i).filter((i) => cells[i] >= 0);
@@ -30,12 +31,12 @@ const PRIZE_CELLS = {
     line1: (c) => rowPos(c, 0),
     line2: (c) => rowPos(c, 1),
     line3: (c) => rowPos(c, 2),
-    full: (c) => songPos(c),
+    full1: (c) => songPos(c),
+    full2: (c) => songPos(c),
+    full3: (c) => songPos(c),
     laddu: (c) => [rowPos(c, 1)[2]],
     corners: (c) => ends(c, [0, 2]),
     star: (c) => [...ends(c, [0, 2]), rowPos(c, 1)[2]],
-    king: (c) => [0, 1, 2].map((r) => rowPos(c, r)[0]),
-    queen: (c) => [0, 1, 2].map((r) => rowPos(c, r).at(-1)),
     breakfast: (c) => columns(c, 0, 2),
     lunch: (c) => columns(c, 3, 5),
     dinner: (c) => columns(c, 6, 8)
@@ -494,20 +495,20 @@ const PRIZE_INFO = {
     laddu: "The middle song of the middle row.",
     corners: "The first and last song of the top row, and of the bottom row.",
     star: "The four corners, plus the middle song of the middle row.",
-    king: "The first song of each of the three rows.",
-    queen: "The last song of each of the three rows.",
     line1: "Every song in the top row.",
     line2: "Every song in the middle row.",
     line3: "Every song in the bottom row.",
     breakfast: "Every song in the first three columns.",
     lunch: "Every song in the middle three columns.",
     dinner: "Every song in the last three columns.",
-    full: "Every song on your ticket."
+    full1: "Every song on your ticket.",
+    full2: "Every song on your ticket.",
+    full3: "Every song on your ticket."
 };
 
 // A sample ticket just for the prize popup: 3 rows of 5 songs, like a real ticket
 const SAMPLE_CELLS = (() => {
-    const rows = [[0, 2, 4, 6, 8], [1, 3, 4, 6, 7], [0, 1, 5, 7, 8]];
+    const rows = [[0, 2, 4, 6, 8], [1, 3, 5, 7, 8], [0, 1, 3, 4, 6]];
     const cells = new Array(27).fill(-1);
     let n = 0;
     rows.forEach((cols, r) => cols.forEach((c) => (cells[r * 9 + c] = n++)));
@@ -530,7 +531,7 @@ function openPrize(prizeId) {
         const cell = grid.children[p];
         if (!cell) return;
         cell.classList.add("flash");
-        cell.addEventListener("animationend", () => cell.classList.remove("flash"), { once: true });
+        cell.addEventListener("animationend", () => { cell.classList.remove("flash"); cell.classList.add("hit"); }, { once: true });
     }), 250);
 }
 

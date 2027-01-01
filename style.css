@@ -205,7 +205,7 @@ input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 4px rg
 .cell.flash { animation: flash .6s ease-in-out 3; }
 @keyframes flash {
     0%, 100% { background: #fff; transform: scale(1); box-shadow: none; }
-    50% { background: #ffd54a; transform: scale(1.08); box-shadow: 0 0 14px #ffd54a; }
+    50% { background: #ff3b4d; transform: scale(1.08); box-shadow: 0 0 14px #ff3b4d; }
 }
 
 /* Phone held sideways: fit the whole 9-column ticket to the screen width,
@@ -268,6 +268,9 @@ input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 4px rg
 
 /* ---------- v6: a ticket that has claimed a prize (other than Laddu) ---------- */
 .ticket.claimed {
-    background: linear-gradient(135deg, #1d2b1f, #3f5e45 55%, #6f8f74);
-    box-shadow: 0 16px 40px rgba(20, 40, 25, .35);
+    background: linear-gradient(135deg, #3a3d4a, #6b6f7e 55%, #9a9eab);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .3);
 }
+
+/* sample ticket: songs that hit the prize stay red after the flash */
+#prize-ticket .cell.hit { background: #e11d2e; color: #fff; }
