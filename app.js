@@ -246,14 +246,8 @@ function registeringCancel() {
     registering.hidden = true;
 }
 function registeringDone(next) {
-    registering.classList.remove("hold");
-    registering.classList.add("finish");
-    registering.addEventListener("animationend", function onSwell(e) {
-        if (e.animationName !== "swell") return;
-        registering.removeEventListener("animationend", onSwell);
-        registeringCancel();
-        next();
-    });
+    registeringCancel();
+    next();
 }
 
 async function register(event) {

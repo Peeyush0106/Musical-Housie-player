@@ -232,14 +232,9 @@ input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 4px rg
 #flash.go { animation: dazzle .75s linear 1; }
 @keyframes dazzle {
     0% { opacity: 0; }
-    6% { opacity: 1; }
-    12% { opacity: .1; }
-    20% { opacity: .95; }
-    28% { opacity: .25; }
-    36% { opacity: 1; }
-    48% { opacity: .4; }
-    60% { opacity: .9; }
-    74% { opacity: .15; }
+    15% { opacity: 1; }
+    40% { opacity: .1; }
+    60% { opacity: 1; }
     100% { opacity: 0; }
 }
 
@@ -274,3 +269,7 @@ input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 4px rg
 
 /* sample ticket: songs that hit the prize stay red after the flash */
 #prize-ticket .cell.hit { background: #e11d2e; color: #fff; }
+
+/* ---------- plain registration screen ---------- */
+.registering { background: radial-gradient(circle at 50% -12%, #2e1d9c 0, #0b0a3a 36%, #010332 72%); }
+.registering.hold, .registering.finish { animation: none; filter: none; }
