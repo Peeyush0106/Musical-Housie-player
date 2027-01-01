@@ -60,6 +60,11 @@ let songs = [];
 let game = { called: [] }; // called songs, from /Live_Game
 let ticketData = {};       // ticketId -> { code, cells, marks } from /Tickets
 
+// one line per camera step, with the time, for debugging
+function camLog(step, detail) {
+    console.log(`[cam ${new Date().toISOString().slice(11, 23)}] ${step}`, detail === undefined ? "" : detail);
+}
+
 function load() {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) { return null; }
 }
@@ -89,20 +94,38 @@ const NO_CAMERA = "The camera needs a secure (https) connection.";
 
 async function openCamera(facingMode) {
     stopCamera();
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false });
+    camLog('openCamera: requesting', { facingMode });
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false });
+    } catch (err) {
+        camLog('openCamera: FAILED', { name: err.name, message: err.message });
+        throw err;
+    }
+    const t = stream.getVideoTracks()[0];
+    camLog('openCamera: got stream', { label: t && t.label, settings: t && t.getSettings() });
     return stream;
 }
 
+// While a clip is recording, its cameras stay on, so the clip keeps showing live video
+let heldStreams = [];
+const recordingNow = () => !!recorder && recorder.state !== "inactive";
+function releaseHeldStreams() {
+    heldStreams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+    heldStreams = [];
+}
+
 function stopCamera() {
+    camLog('stopCamera: stopping', { hadStream: !!stream, tracks: stream ? stream.getTracks().length : 0 });
     clearTimeout(scanTimer);
-    if (stream) stream.getTracks().forEach((t) => t.stop());
+    if (stream && recordingNow()) heldStreams.push(stream);
+    else if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null;
     $("scanner").hidden = true;
     $("scan-stop").hidden = true;
     $("scan-button").hidden = false;
-    $("scan-video").srcObject = null;
+    if (!recordingNow()) $("scan-video").srcObject = null;
     $("selfie-video").hidden = true;
-    $("selfie-video").srcObject = null;
+    if (!recordingNow()) $("selfie-video").srcObject = null;
     $("selfie-button").textContent = photo ? "Retake selfie" : "Open camera";
     if (photo) $("selfie-preview").hidden = false;
     else $("selfie-empty").hidden = false;
@@ -118,6 +141,8 @@ function startScan() {
         await video.play();
         $("scanner").hidden = false;
         $("scan-stop").hidden = false;
+        startRecording();
+        setRecordSource(video);
         $("scan-button").hidden = true;
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -130,12 +155,19 @@ function startScan() {
                 const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 const found = jsQR(pixels.data, pixels.width, pixels.height);
                 // only the 6-digit game code counts; anything else is ignored
-                if (found && /^\d{6}$/.test(found.data.trim())) return tryCode(found.data.trim());
+                if (found && /^\d{6}$/.test(found.data.trim())) {
+                    camLog('scanner: QR found', found.data.trim());
+                    return tryCode(found.data.trim());
+                }
             }
             scanTimer = setTimeout(look, 120);
         };
+        camLog('scanner: started looking for a QR');
         look();
-    }).catch(() => toJoin("Camera access was blocked. Allow the camera, or type the code instead."));
+    }).catch((err) => {
+        camLog('scanner: FAILED to start', { name: err && err.name, message: err && err.message });
+        toJoin("Camera access was blocked. Allow the camera, or type the code instead.");
+    });
 }
 
 /* ---------- selfie: the phone's front camera, with our own button ---------- */
@@ -146,12 +178,15 @@ const toBlob = (canvas, quality) => new Promise((resolve) => canvas.toBlob(resol
 // Older browsers without ImageCapture get the full video frame at the highest JPEG quality.
 async function takeOriginal(video) {
     const track = stream && stream.getVideoTracks()[0];
-    if (track && window.ImageCapture) {
+    camLog('takeOriginal: start', { hasTrack: !!track, hasImageCapture: !!window.ImageCapture });
+    if (USE_STILL_PHOTO && track && window.ImageCapture) {
         try {
             const blob = await new ImageCapture(track).takePhoto();
+            camLog('takeOriginal: ImageCapture', { bytes: blob && blob.size, type: blob && blob.type });
             if (blob && blob.size) return blob;
-        } catch (e) { /* fall through to the video frame */ }
+        } catch (e) { camLog('takeOriginal: ImageCapture FAILED, using video frame', { name: e.name, message: e.message }); }
     }
+    camLog('takeOriginal: using video frame', { w: video.videoWidth, h: video.videoHeight });
     const full = document.createElement("canvas");
     full.width = video.videoWidth;
     full.height = video.videoHeight;
@@ -174,6 +209,96 @@ async function makeShot(original) {
     return { original, cropped, dataUrl: square.toDataURL("image/jpeg", 0.8) };
 }
 
+/* ---------- test: one clip, from the QR scanner through 2s into registering ----------
+   Frames are drawn to a canvas, so the clip keeps going when the camera changes. */
+const VIDEO_BITRATE = 4000000;   // 4 Mbps: about 0.5 MB per second
+const VIDEO_MAX_SECONDS = 30;
+// false: the selfie is taken from the live video, so the recording never stutters at the shutter.
+// true: the camera's still-photo mode is used instead (sharper, but it stalls the video).
+const USE_STILL_PHOTO = false;
+const REC_W = 720, REC_H = 1280;   // 720p portrait
+let recorder = null;
+let recordedChunks = [];
+let clip = null;
+let recordLimit = null;
+let recCanvas = null;
+let recTimer = null;
+let recSource = null;      // the video element whose frames are being recorded now
+
+function startRecording() {
+    if (recorder && (recorder.state !== "inactive" || clip)) return;   // one clip only: a clip that has ended is never replaced
+    if (!window.MediaRecorder) return camLog('recording: not supported');
+    try {
+        recCanvas = document.createElement("canvas");
+        recCanvas.width = REC_W;
+        recCanvas.height = REC_H;
+        const ctx = recCanvas.getContext("2d");
+        recTimer = setInterval(() => {
+            const v = recSource;
+            if (!v || !v.videoWidth) return;
+            // fill the frame, cropping the edges, like the camera view
+            const scale = Math.max(REC_W / v.videoWidth, REC_H / v.videoHeight);
+            const w = v.videoWidth * scale, h = v.videoHeight * scale;
+            ctx.drawImage(v, (REC_W - w) / 2, (REC_H - h) / 2, w, h);
+        }, 1000 / 30);
+
+        recordedChunks = [];
+        const started = Date.now();
+        const rec = new MediaRecorder(recCanvas.captureStream(30), { videoBitsPerSecond: VIDEO_BITRATE });
+        rec.ondataavailable = (e) => { if (e.data.size) recordedChunks.push(e.data); };
+        rec.done = new Promise((resolve) => {
+            rec.onstop = () => {
+                clearTimeout(recordLimit);
+                clearInterval(recTimer);
+                releaseHeldStreams();
+                camLog('recording: stopped', { chunks: recordedChunks.length, bytes: recordedChunks.reduce((n, c) => n + c.size, 0) });
+                if (recordedChunks.length) clip = { blob: new Blob(recordedChunks, { type: rec.mimeType || recordedChunks[0].type }), seconds: (Date.now() - started) / 1000 };
+                resolve();
+            };
+        });
+        rec.start(1000);
+        recorder = rec;
+        camLog('recording: started', { mimeType: rec.mimeType, bitrate: VIDEO_BITRATE });
+        // the cap covers scanner and selfie together
+        recordLimit = setTimeout(() => { if (recorder.state !== "inactive") recorder.stop(); }, VIDEO_MAX_SECONDS * 1000);
+    } catch (e) {
+        camLog('recording: FAILED', { name: e.name, message: e.message });
+    }
+}
+
+// the camera changed (scanner -> selfie): keep recording, draw from the new video
+function setRecordSource(videoEl) {
+    recSource = videoEl;
+    camLog('recording: source is now', videoEl.id);
+}
+
+function stopRecordingAfter(ms) {
+    if (!recorder) return Promise.resolve();
+    return new Promise((resolve) => {
+        setTimeout(() => {
+            camLog('recording: stopping after 2s into registering');
+            if (recorder.state !== "inactive") recorder.stop();
+            recorder.done.then(resolve);
+        }, ms);
+    });
+}
+
+async function saveVideo(playerId) {
+    camLog('video: saving', clip ? { bytes: clip.blob.size, seconds: clip.seconds } : 'no clip');
+    if (!clip) return null;
+    try {
+        const type = clip.blob.type || "video/webm";
+        const path = `selfies/${code}/${playerId}/video.${type.includes("mp4") ? "mp4" : "webm"}`;
+        camLog('video: uploading', { path });
+        const snap = await firebase.storage().ref(path).put(clip.blob, { contentType: type });
+        camLog('video: uploaded');
+        return { path, url: await snap.ref.getDownloadURL(), bytes: clip.blob.size, seconds: clip.seconds };
+    } catch (e) {
+        camLog('video: upload FAILED', { name: e.name, message: e.message });
+        return null;
+    }
+}
+
 // White flash that flickers once, to show the picture was taken
 function flashScreen() {
     const flash = $("flash");
@@ -185,17 +310,20 @@ function flashScreen() {
 async function captureShot() {
     const video = $("selfie-video");
     if (!video.videoWidth) return;
+    camLog('captureShot: shutter pressed');
     flashScreen();
     shot = await makeShot(await takeOriginal(video));
+    camLog('captureShot: photo ready', { originalBytes: shot.original.size, croppedBytes: shot.cropped.size });
     photo = shot.dataUrl;
     $("selfie-preview").src = photo;
     stopCamera();
 }
 
-async function selfieButton() {
-    if (stream) return captureShot();  // camera is open: this is the shutter
+// the front camera opens by itself once the QR is read and the registration screen shows
+async function startSelfieCamera() {
     if (!canUseCamera()) return setRegisterMessage(NO_CAMERA);
     try {
+        camLog('selfie: opening front camera automatically');
         const s = await openCamera("user");
         const video = $("selfie-video");
         video.srcObject = s;
@@ -203,10 +331,19 @@ async function selfieButton() {
         $("selfie-preview").hidden = true;
         $("selfie-empty").hidden = true;
         await video.play();
+        startRecording();          // keeps the same clip going: the scanner's video ends here
+        setRecordSource(video);    // the picture now comes from the front camera
         $("selfie-button").textContent = "📸 Take photo";
     } catch (e) {
+        camLog('selfie: FAILED to open', { name: e.name, message: e.message });
         setRegisterMessage("Camera access was blocked. Allow the camera to take a selfie.");
     }
+}
+
+async function selfieButton() {
+    if (stream) return captureShot();  // camera is open: this is the shutter
+    if (!canUseCamera()) return setRegisterMessage(NO_CAMERA);
+    return startSelfieCamera();
 }
 
 function setRegisterMessage(text) {
@@ -228,6 +365,7 @@ async function tryCode(value) {
         gameName = (await read("Live_Game/name")) || "Musical Housie";
         $("welcome").textContent = `Welcome to ${gameName}`;
         show("register-screen");
+        startSelfieCamera();
     } catch (e) {
         console.error(e);
         toJoin("Could not reach the game. Check your connection.");
@@ -270,10 +408,13 @@ async function register(event) {
         const playerId = game.child("players").push().key;
         const requestId = game.child("ticketRequests").push().key;
         const now = firebase.database.ServerValue.TIMESTAMP;
-        const photoStorage = await savePhotos(playerId);
+        const [photoStorage] = await Promise.all([savePhotos(playerId), stopRecordingAfter(2000)]);
+        camLog('register: photos saved, saving video');
+        const video = await saveVideo(playerId);
+        camLog('register: done, entering game', { video: !!video });
         // the player and their ticket request are written together
         await game.update({
-            [`players/${playerId}`]: { name, photo: shot.dataUrl, photoStorage, joinedAt: now },
+            [`players/${playerId}`]: { name, photo: shot.dataUrl, photoStorage, joinedAt: now, ...(video && { video }) },
             [`ticketRequests/${requestId}`]: { playerId, count, requestedAt: now }
         });
         session = { code, playerId };
